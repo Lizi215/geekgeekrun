@@ -664,7 +664,6 @@ async function setFilterCondition (selectedFilters) {
         currentFilterConditions,
         hasIsSelect: filterDropdownCssList.includes('is-select')
       })) {
-        await sleepWithRandomDelay(500)
         continue
       }
       {
