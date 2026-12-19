@@ -201,7 +201,7 @@
                     />
                     <div mb0>
                       <el-checkbox
-                        v-if="anyCombineBossRecommendFilterHasCondition"
+                        v-if="anyCombineBossRecommendFilterHasCondition && !isRandomSampleCombineMode"
                         v-model="formContent.isSkipEmptyConditionForCombineRecommendJobFilter"
                         @change="
                           (v) => {
@@ -218,15 +218,20 @@
                   </div>
                 </div>
                 <div font-size-12px>
-                  当前组合条件数：{{
-                    currentAnyCombineRecommendJobFilterCombinationCount.toLocaleString()
-                  }}
-                  <span
-                    v-if="currentAnyCombineRecommendJobFilterCombinationCount >= 5"
-                    class="color-orange"
-                    >不建议选择太多组合条件 -
-                    否则将在当前职位中尝试太多筛选条件，不能及时进入下一个职位，且会增加命中风控的概率</span
-                  >
+                  <template v-if="isRandomSampleCombineMode">
+                    随机抽样：每 5–10 分钟自动更换一组筛选条件；单值维度每次随机取一个值，多选维度使用全部已选值
+                  </template>
+                  <template v-else>
+                    当前组合条件数：{{
+                      currentAnyCombineRecommendJobFilterCombinationCount.toLocaleString()
+                    }}
+                    <span
+                      v-if="currentAnyCombineRecommendJobFilterCombinationCount >= 5"
+                      class="color-orange"
+                      >不建议选择太多组合条件 -
+                      否则将在当前职位中尝试太多筛选条件，不能及时进入下一个职位，且会增加命中风控的概率</span
+                    >
+                  </template>
                 </div>
               </div>
             </el-form-item>
@@ -1822,7 +1827,14 @@ const anyCombineBossRecommendFilterHasCondition = computed(() => {
   )
 })
 
+const isRandomSampleCombineMode = computed(
+  () => formContent.value.combineRecommendJobFilterType === CombineRecommendJobFilterType.RANDOM_SAMPLE_COMBINE
+)
+
 const currentAnyCombineRecommendJobFilterCombinationCount = computed(() => {
+  if (isRandomSampleCombineMode.value) {
+    return Infinity
+  }
   if (
     formContent.value.combineRecommendJobFilterType === CombineRecommendJobFilterType.STATIC_COMBINE
   ) {
@@ -1843,6 +1855,9 @@ const currentAnyCombineRecommendJobFilterCombinationCount = computed(() => {
 watch(
   () => currentAnyCombineRecommendJobFilterCombinationCount.value,
   (v) => {
+    if (isRandomSampleCombineMode.value) {
+      return
+    }
     const allCountMap = {}
     Object.entries(formContent.value.anyCombineRecommendJobFilter).forEach(([k, v]) => {
       allCountMap[k + 'Length'] = v?.length
@@ -2359,6 +2374,10 @@ const combineRecommendJobFilterTypeOptions = [
   {
     name: '使用固定组合条件进行遍历',
     value: 2
+  },
+  {
+    name: '使用随机抽样组合条件进行遍历',
+    value: 3
   }
 ]
 

@@ -15,6 +15,7 @@ import { readConfigFile, writeStorageFile, ensureConfigFileExist, readStorageFil
 import {
   calculateTotalCombinations,
   combineFiltersWithConstraintsGenerator,
+  randomSampleCombineFiltersGenerator,
   checkAnyCombineBossRecommendFilterHasCondition,
   formatStaticCombineFilters,
 } from './combineCalculator.mjs'
@@ -123,6 +124,19 @@ const targetCompanyList = (
     commonJobConditionConfig.expectCompanies
 ).filter(it => !!it.trim());
 const combineRecommendJobFilterType = readConfigFile('boss.json').combineRecommendJobFilterType ?? CombineRecommendJobFilterType.ANY_COMBINE
+
+// 随机抽样组合模式：每 5-10 分钟随机换一组条件，防风控且不打断当前开聊
+const isRandomSampleCombineMode = combineRecommendJobFilterType === CombineRecommendJobFilterType.RANDOM_SAMPLE_COMBINE
+const RANDOM_SWITCH_MIN_MINUTES = 5
+const RANDOM_SWITCH_MAX_MINUTES = 10
+let randomSwitchDeadline = 0
+const getRandomSwitchDelayMs = () => (
+  (RANDOM_SWITCH_MIN_MINUTES + Math.random() * (RANDOM_SWITCH_MAX_MINUTES - RANDOM_SWITCH_MIN_MINUTES)) * 60 * 1000
+)
+const resetRandomSwitchDeadline = () => {
+  randomSwitchDeadline = Date.now() + getRandomSwitchDelayMs()
+  console.log(`[RandomCombine] next switch in ${((randomSwitchDeadline - Date.now()) / 60000).toFixed(1)} minutes`)
+}
 
 const anyCombineRecommendJobFilter = readConfigFile('boss.json').anyCombineRecommendJobFilter
 const staticCombineRecommendJobFilterConditions = readConfigFile('boss.json').staticCombineRecommendJobFilterConditions ?? []
@@ -869,6 +883,8 @@ async function toRecommendPage (hooks) {
     const filterConditions =
       combineRecommendJobFilterType === CombineRecommendJobFilterType.STATIC_COMBINE
         ? formatStaticCombineFilters(staticCombineRecommendJobFilterConditions)
+        : combineRecommendJobFilterType === CombineRecommendJobFilterType.RANDOM_SAMPLE_COMBINE
+          ? randomSampleCombineFiltersGenerator(anyCombineRecommendJobFilter)
           : combineFiltersWithConstraintsGenerator(anyCombineRecommendJobFilter)
     let expectJobList
     let filterConditionIndex = -1
@@ -880,7 +896,15 @@ async function toRecommendPage (hooks) {
       }
       filterConditionIndex++
       console.log(`current filter condition index to apply: ${filterConditionIndex}`, JSON.stringify(filterCondition))
+      if (isRandomSampleCombineMode) {
+        resetRandomSwitchDeadline()
+      }
       findInCurrentFilterCondition: while(true) {
+        // 随机抽样模式下，到达随机时间后换一组条件；此检查只在上一轮开聊完整结束后到达，不会打断当前开聊
+        if (isRandomSampleCombineMode && Date.now() >= randomSwitchDeadline) {
+          console.log('[RandomCombine] switch deadline reached, sampling new condition')
+          continue iterateFilterCondition
+        }
         await sleepWithRandomDelay(2500)
 
         await Promise.all([
@@ -1700,7 +1724,12 @@ async function toRecommendPage (hooks) {
           if (err instanceof Error) {
             switch (err.message) {
               case 'CANNOT_FIND_EXCEPT_JOB_IN_THIS_FILTER_CONDITION': {
-                await sleepWithRandomDelay(25 * 1000)
+                if (isRandomSampleCombineMode) {
+                  console.log('[RandomCombine] no more jobs under current condition, sampling a new one now')
+                  await sleepWithRandomDelay(2 * 1000)
+                } else {
+                  await sleepWithRandomDelay(25 * 1000)
+                }
                 continue iterateFilterCondition;
               }
               case 'STARTUP_CHAT_ERROR_DUE_TO_TODAY_CHANCE_HAS_USED_OUT': {

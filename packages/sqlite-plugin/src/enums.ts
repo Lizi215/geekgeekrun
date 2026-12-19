@@ -39,6 +39,7 @@ export enum JobSource {
 export enum CombineRecommendJobFilterType {
   ANY_COMBINE = 1,
   STATIC_COMBINE = 2,
+  RANDOM_SAMPLE_COMBINE = 3,
 }
 
 export enum JobHireStatus {

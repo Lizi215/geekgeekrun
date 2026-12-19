@@ -94,6 +94,44 @@ export function* combineFiltersWithConstraintsGenerator(selectedFilters) {
 }
 //#endregion
 
+//#region random sample combine
+// 随机抽样组合：单值维度每次随机取一个值，多选维度使用全部已选值。
+// 空维度（包括 code 0「不限」）保持空数组，由 setFilterCondition 渲染为「不限」。
+export function* randomSampleCombineFiltersGenerator(selectedFilters) {
+  const {
+    cityList = [],
+    salaryList = [],
+    experienceList = [],
+    degreeList = [],
+    scaleList = [],
+    industryList = [],
+    jobTypeList = []
+  } = selectedFilters ?? {}
+
+  const withoutUnlimited = (list) => (Array.isArray(list) ? list.filter((v) => v !== 0) : [])
+
+  const pickOne = (list) => {
+    const pool = withoutUnlimited(list)
+    if (!pool.length) return []
+    return [pool[Math.floor(Math.random() * pool.length)]]
+  }
+
+  const takeAll = (list) => withoutUnlimited(list)
+
+  while (true) {
+    yield {
+      cityList: pickOne(cityList),
+      salaryList: pickOne(salaryList),
+      experienceList: takeAll(experienceList),
+      degreeList: takeAll(degreeList),
+      scaleList: takeAll(scaleList),
+      industryList: takeAll(industryList),
+      jobTypeList: pickOne(jobTypeList)
+    }
+  }
+}
+//#endregion
+
 //#region get count of combinations
 
 // 计算符合限制条件的组合数量
