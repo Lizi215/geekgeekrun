@@ -521,6 +521,41 @@ export function testIfJobTitleOrDescriptionSuit (jobInfo, matchLogic) {
   }
 }
 
+// 判断某个非城市维度在页面上是否已经等于目标条件。
+// 复用主流程读取 active 值的方式（公司行业用 index→code 映射），保证口径一致。
+async function isDimensionAlreadyMatched ({
+  placeholderText,
+  optionKaPrefix,
+  currentFilterConditions,
+  hasIsSelect
+}) {
+  // 目标为空：维度是否处于"不限"由 is-select 直接反映，最可靠
+  if (!currentFilterConditions.length) {
+    return !hasIsSelect
+  }
+
+  // 目标非空：读取页面当前 active 的选项值，与目标集合比对
+  const activeOptionProxyList = await page.$$(`.page-jobs-main .filter-condition-inner .active[ka^="${optionKaPrefix}"]`)
+  const activeValues = (await Promise.all(
+    activeOptionProxyList.map(el => el.evaluate(e => e.getAttribute('ka')))
+  )).map(ka => ka.replace(optionKaPrefix, '')).map(Number)
+  const pageValues = placeholderText === '公司行业'
+    ? activeValues.map(v => industryFilterConditionsMapByIndex[v]?.code).filter(v => v !== undefined)
+    : activeValues
+
+  const targetSet = new Set(currentFilterConditions)
+  const pageSet = new Set(pageValues)
+  if (targetSet.size !== pageSet.size) {
+    return false
+  }
+  for (const v of targetSet) {
+    if (!pageSet.has(v)) {
+      return false
+    }
+  }
+  return true
+}
+
 async function setFilterCondition (selectedFilters) {
   const {
     cityList = [],
@@ -533,8 +568,11 @@ async function setFilterCondition (selectedFilters) {
   } = selectedFilters
 
   const placeholderTexts = ['城市', '求职类型', '薪资待遇', '工作经验', '学历要求', '公司行业', '公司规模']
-  const optionKaPrefixes = ['switch_city_dialog_open', 'sel-job-rec-jobtype-', 'sel-job-rec-salary-', 'sel-job-rec-exp-', 'sel-job-rec-degree-', 'sel-industry-', 'sel-job-rec-scale-']
-  const conditionArr = [cityList, jobTypeList, salaryList, experienceList, degreeList, industryList, scaleList]
+  const optionKaPrefixes = ['switch_city_dialog_open', 'sel-job-rec-jobType-', 'sel-job-rec-salary-', 'sel-job-rec-exp-', 'sel-job-rec-degree-', 'sel-industry-', 'sel-job-rec-scale-']
+  // 界面上求职类型用 1=全职/2=兼职/3=实习，BOSS 页面实际用 1901=全职/1903=兼职/1902=实习
+  const jobTypeCodeToBossCode = { 1: 1901, 2: 1903, 3: 1902 }
+  const bossJobTypeList = jobTypeList.map((code) => jobTypeCodeToBossCode[code] ?? code)
+  const conditionArr = [cityList, bossJobTypeList, salaryList, experienceList, degreeList, industryList, scaleList]
 
   console.log('current filter condition----')
   for (let i = 0; i < placeholderTexts.length; i++) {
@@ -616,9 +654,20 @@ async function setFilterCondition (selectedFilters) {
       }
     }
     else {
-      if (!filterDropdownCssList.includes('is-select') && !currentFilterConditions.length) {
+      const optionKaPrefix = optionKaPrefixes[i]
+      // 维度级短路：页面当前已选值已经等于目标值时，整个维度跳过，不产生悬浮/展开/点击
+      // 这样投递后若条件未变、页面条件还在，就不会再点一遍筛选框；
+      // 若 goBack/切换来源导致条件丢失，则此处检测为不一致，继续往下重新应用
+      if (await isDimensionAlreadyMatched({
+        placeholderText,
+        optionKaPrefix,
+        currentFilterConditions,
+        hasIsSelect: filterDropdownCssList.includes('is-select')
+      })) {
+        await sleepWithRandomDelay(500)
         continue
-      } else {
+      }
+      {
         await filterDropdownProxy.scrollIntoView()
         const filterDropdownElBBox = await filterDropdownProxy.boundingBox()
         await page.mouse.move(
@@ -626,8 +675,19 @@ async function setFilterCondition (selectedFilters) {
           filterDropdownElBBox.y + filterDropdownElBBox.height / 2,
         )
         await sleepWithRandomDelay(500)
+        // 悬停不一定能打开下拉；每次点选项前都确认下拉可见，否则点击入口展开，避免点到隐藏选项
+        const ensureDropdownOpen = async () => {
+          const isDropdownVisible = await filterDropdownProxy.evaluate((el) => {
+            const dropdown = el.querySelector('.filter-select-dropdown')
+            return !!dropdown && getComputedStyle(dropdown).display !== 'none'
+          })
+          if (!isDropdownVisible) {
+            await filterDropdownProxy.click()
+            await sleepWithRandomDelay(500)
+          }
+        }
+        await ensureDropdownOpen()
 
-        const optionKaPrefix = optionKaPrefixes[i]
         if (!currentFilterConditions.length) {
           if (placeholderText === '公司行业') {
             const activeOptionElAtCurrentFilterProxyList = await page.$$(`.page-jobs-main .filter-condition-inner .active[ka^="${optionKaPrefix}"]`)
@@ -687,17 +747,16 @@ async function setFilterCondition (selectedFilters) {
             } else {
               optionValue = conditionToCheck[j]
             }
-            await sleepWithRandomDelay(500)
             await filterDropdownProxy.scrollIntoView()
-            const filterDropdownElBBox = await filterDropdownProxy.boundingBox()
-            await page.mouse.move(
-              filterDropdownElBBox.x + filterDropdownElBBox.width / 2,
-              filterDropdownElBBox.y + filterDropdownElBBox.height / 2,
-            )
-            await sleepWithRandomDelay(500)
+            await sleepWithRandomDelay(300)
+            await ensureDropdownOpen()
             let optionElProxy = await page.$(`.page-jobs-main .filter-condition-inner [ka="${optionKaPrefix}${optionValue}"]`)
             if (!optionElProxy && placeholderText === '求职类型') {
-              const textMap = { '0': '不限', '1': '全职', '2': '兼职', '3': '实习' }
+              const textMap = {
+                '0': '不限',
+                '1': '全职', '2': '兼职', '3': '实习',
+                '1901': '全职', '1903': '兼职', '1902': '实习'
+              }
               const targetText = textMap[optionValue]
               if (targetText) {
                 optionElProxy = await page.evaluateHandle((dropdownEl, text) => {
@@ -712,18 +771,17 @@ async function setFilterCondition (selectedFilters) {
             const isOptionAlreadyActive = await optionElProxy.evaluate(el => el.classList.contains('active'))
             if (!isOptionAlreadyActive) {
               await optionElProxy.click()
+              const activeNow = await optionElProxy.evaluate(el => el.classList.contains('active')).catch(() => false)
+              if (!activeNow) {
+                await ensureDropdownOpen()
+                await optionElProxy.click().catch(() => {})
+              }
             }
           }
           //#endregion
           //#region move out dropdown entry to make dropdown hidden
-          const navBarLogoElProxy = await page.$(`[ka="header-home-logo"]`)
-          if (navBarLogoElProxy) {
-            const navBarLogoElBBox = await navBarLogoElProxy.boundingBox()
-            await page.mouse.move(
-              navBarLogoElBBox.x + navBarLogoElBBox.width / 2,
-              navBarLogoElBBox.y + navBarLogoElBBox.height / 2,
-            )
-          }
+          await page.keyboard.press('Escape').catch(() => {})
+          await page.mouse.move(0, 0)
           //#endregion
         }
         await sleepWithRandomDelay(500)
