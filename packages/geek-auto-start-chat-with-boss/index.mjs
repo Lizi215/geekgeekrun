@@ -1726,10 +1726,44 @@ async function toRecommendPage (hooks) {
               })
               await sleepWithRandomDelay(2000)
             }
-            const closeDialogButtonProxy = await page.$('.greet-boss-dialog .greet-boss-footer .cancel-btn')
+            // 关闭投递成功后的弹窗，兼容 BOSS 新旧版弹窗结构
+            let closeDialogButtonProxy = await page.$(`.greet-boss-dialog .greet-boss-footer .cancel-btn`)
+            if (!closeDialogButtonProxy) {
+              // 新版弹窗「已向BOSS发送消息」，按钮为「留在此页」，按文字查找
+              try {
+                const byTextHandle = await page.evaluateHandle(() => {
+                  const els = [...document.querySelectorAll('button, a, div, span')]
+                  return els.find(el => {
+                    const t = (el.textContent || '').trim()
+                    return t === '留在此页' || t === '留在这页'
+                  }) ?? null
+                })
+                closeDialogButtonProxy = byTextHandle.asElement()
+              } catch {}
+            }
             if (closeDialogButtonProxy) {
-              await closeDialogButtonProxy.click()
+              await closeDialogButtonProxy.click().catch(() => {})
               await sleepWithRandomDelay(2000)
+            } else {
+              // 兜底：记录弹窗 DOM 供诊断，并尝试 Escape 关闭
+              try {
+                const fs = await import('node:fs')
+                const os = await import('node:os')
+                const path = await import('node:path')
+                const debugDir = path.join(os.homedir(), '.geekgeekrun', 'log')
+                fs.mkdirSync(debugDir, { recursive: true })
+                const dialogs = await page.evaluate(() =>
+                  [...document.querySelectorAll('[class*="dialog"], [class*="Dialog"]')]
+                    .map(el => ({ cls: el.className, text: (el.textContent || '').trim().slice(0, 200) }))
+                    .filter(it => it.text)
+                )
+                fs.appendFileSync(
+                  path.join(debugDir, 'chat-dialog-debug.log'),
+                  JSON.stringify({ date: new Date().toISOString(), dialogs }) + '\n'
+                )
+              } catch {}
+              await page.keyboard.press('Escape').catch(() => {})
+              await sleepWithRandomDelay(1000)
             }
           }
           const handleAddFriendResponse = async (res, { hasGoToChatPage = false } = {}) => {
