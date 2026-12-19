@@ -1570,9 +1570,28 @@ async function toRecommendPage (hooks) {
                   ) {
                     notSuitReasonIdToStrategyMap.city = expectCityNotMatchStrategy
                   }
+                  const jobExperienceForCheck =
+                    selectedJobData.jobExperience || targetJobData.jobInfo?.experienceName || ''
                   if (
-                    (Array.isArray(expectWorkExpList) && expectWorkExpList.length) && !isJobWorkExpSuit(selectedJobData.jobExperience)
+                    (Array.isArray(expectWorkExpList) && expectWorkExpList.length) && !isJobWorkExpSuit(jobExperienceForCheck)
                   ) {
+                    try {
+                      const debugDir = path.join(os.homedir(), '.geekgeekrun', 'log')
+                      fs.mkdirSync(debugDir, { recursive: true })
+                      fs.appendFileSync(
+                        path.join(debugDir, 'exp-mismatch-debug.log'),
+                        JSON.stringify({
+                          date: new Date().toISOString(),
+                          jobName: selectedJobData.jobName,
+                          brandName: selectedJobData.brandName,
+                          jobExperienceFromList: selectedJobData.jobExperience,
+                          experienceNameFromDetail: targetJobData.jobInfo?.experienceName,
+                          jobExperienceUsedForCheck: jobExperienceForCheck,
+                          expectWorkExpList,
+                          expectWorkExpListSet: [...expectWorkExpListSet]
+                        }) + '\n'
+                      )
+                    } catch {}
                     notSuitReasonIdToStrategyMap.workExp = expectWorkExpNotMatchStrategy
                   }
                   if (
