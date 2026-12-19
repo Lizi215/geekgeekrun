@@ -17,6 +17,7 @@ files:
   - '!node_modules/typeorm/browser/*'
 asarUnpack:
   - 'resources/**'
+  - 'node_modules/**/*.node'
 win:
   executableName: geekgeekrun
 nsis:
