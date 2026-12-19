@@ -28,7 +28,7 @@
               }"
             >
               <el-checkbox
-                v-for="op in hotCityList.filter((it) => it.code !== 100010000)"
+                v-for="op in hotCityList"
                 :key="op.code"
                 :label="op.name"
               >
@@ -45,7 +45,7 @@
               }"
             >
               <el-radio
-                v-for="op in hotCityList.filter((it) => it.code !== 100010000)"
+                v-for="op in hotCityList"
                 :key="op.code"
                 :label="op.name"
               >
